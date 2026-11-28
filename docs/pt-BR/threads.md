@@ -83,7 +83,7 @@ A aba **Threads** mostra o escalonador trabalhando:
 - **CPU**: um cartão por core com a thread que ele executa, uma barra de quanto do quantum já foi usado, o PC e qual thread estava no core antes (e por que saiu). Um core em troca mostra o custo da troca sendo pago;
 - **READY QUEUE**: um cartão por thread esperando, a próxima primeiro, com o PC e o stack pointer que ela salvou, há quanto tempo espera e por que saiu do core (`quantum`, `yield`, `forced`, `new`…). As threads bloqueadas e as que terminaram aparecem embaixo;
 - **timeline**: uma linha por core, todos os ticks até agora comprimidos na largura, cada coluna com a thread que executou (`0`-`9`, `a`-`z`), `·` durante a troca e `─` ocioso. A thread selecionada fica destacada;
-- **CONTEXT**: o bloco de controle (TCB) da thread selecionada: o PC com a instrução que está lá e os 32 registradores — ao vivo enquanto ela executa num core, congelados como foram salvos enquanto ela espera —, com os tempos e contadores dela e os quatro passos de uma troca de contexto;
+- **CONTEXT**: o bloco de controle (TCB) da thread selecionada: o PC com a instrução que está lá e os 32 registradores — ao vivo enquanto ela executa num core, congelados como foram salvos enquanto ela espera —, com os tempos e contadores dela (o que uma troca de contexto faz está no help `?` da aba);
 - **threads** e **events**: todas as threads com estado, espera, resposta e turnaround, e os últimos contextos salvos e carregados.
 
 Dá para conduzir na mão:
@@ -91,7 +91,7 @@ Dá para conduzir na mão:
 | Tecla | Mouse | Ação |
 |---|---|---|
 | `↑` `↓` `←` `→` | clicar num cartão ou numa linha | seleciona uma thread; o contexto dela aparece em CONTEXT |
-| `x` | `force context switch` | tira o core selecionado da thread agora, como uma interrupção de timer faria: o contexto dela é salvo e ela vai para o fim da fila, e a próxima é carregada |
+| `x` | `force switch` | tira o core selecionado da thread agora, como uma interrupção de timer faria: o contexto dela é salvo e ela vai para o fim da fila, e a próxima é carregada |
 | `Enter` | `put Tn on core` | coloca a thread selecionada (pronta) no core selecionado agora, seja quem for a primeira da fila |
 | `[` `]` | clicar num cartão de core | seleciona um core |
 | `s` / `p` | `step` / `run` | um tick / executar e pausar |

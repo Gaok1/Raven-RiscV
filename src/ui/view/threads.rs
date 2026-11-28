@@ -186,39 +186,11 @@ pub(super) fn render_threads(f: &mut Frame, area: Rect, app: &App) {
     render_events(f, side[1], app);
 }
 
-fn render_scheduler_off(f: &mut Frame, area: Rect, app: &App) {
+fn render_scheduler_off(f: &mut Frame, area: Rect, _app: &App) {
     let lines = vec![
         Line::raw(""),
-        Line::from(vec![
-            Span::raw(" "),
-            Span::styled("No scheduler: ", style::title()),
-            Span::styled(
-                "every hart a program starts takes a free core and keeps it.",
-                style::value(),
-            ),
-        ]),
-        Line::raw(""),
-        Line::from(Span::styled(
-            format!(
-                " With {} core{}, hart_start fails once they are all taken.",
-                app.max_cores,
-                if app.max_cores == 1 { "" } else { "s" }
-            ),
-            style::label(),
-        )),
-        Line::from(Span::styled(
-            " Pick FIFO, round robin or priority in Settings → THREAD SCHEDULING to",
-            style::label(),
-        )),
-        Line::from(Span::styled(
-            " run more threads than cores and watch them share the cores here.",
-            style::label(),
-        )),
-        Line::raw(""),
-        Line::from(Span::styled(
-            " Try Program Examples/harts/thread_scheduling.s with 1 core and round robin.",
-            style::label(),
-        )),
+        Line::from(Span::styled(" No scheduler.", style::title())),
+        Line::from(Span::styled(" Settings → THREAD SCHEDULING", style::label())),
     ];
     f.render_widget(Paragraph::new(lines), area);
 }
@@ -236,7 +208,7 @@ fn render_summary(f: &mut Frame, area: Rect, app: &App) {
             if cfg.policy.is_preemptive() {
                 format!("{} ticks", cfg.quantum)
             } else {
-                "— (no preemption)".to_string()
+                "—".to_string()
             },
             theme::LABEL_Y,
         ),
@@ -274,15 +246,15 @@ fn render_actions(f: &mut Frame, area: Rect, app: &App) {
     });
     let running = app.session.is_running;
     let mut buttons: Vec<(String, ThreadsHit)> = vec![
-        ("s  step".to_string(), ThreadsHit::Step),
+        ("step".to_string(), ThreadsHit::Step),
         (
-            if running { "p  pause" } else { "p  run" }.to_string(),
+            if running { "pause" } else { "run" }.to_string(),
             ThreadsHit::RunPause,
         ),
-        (format!("x  force context switch on core {core}"), ThreadsHit::ForceSwitch),
+        ("force switch".to_string(), ThreadsHit::ForceSwitch),
     ];
     if let Some(tid) = ready_pick {
-        buttons.push((format!("enter  put T{tid} on core {core}"), ThreadsHit::Dispatch));
+        buttons.push((format!("put T{tid} on core {core}"), ThreadsHit::Dispatch));
     }
     let mut spans = vec![Span::raw(" ")];
     let mut x = area.x + 1;
@@ -308,7 +280,7 @@ fn render_cpu(f: &mut Frame, area: Rect, app: &App) {
     let Some(sched) = app.scheduler() else {
         return;
     };
-    let inner = render_panel(f, area, panel::panel("CPU — what each core runs", PanelKind::Plain));
+    let inner = render_panel(f, area, panel::panel("CPU", PanelKind::Plain));
     let cfg = sched.config();
     let fit = (inner.width / CORE_CARD_W).max(1) as usize;
     let selected = app.threads_selected_tid();
@@ -329,7 +301,7 @@ fn render_cpu(f: &mut Frame, area: Rect, app: &App) {
             },
         )];
         if is_sel_core {
-            title.push(Span::styled("◆ selected ", Style::default().fg(theme::ACCENT)));
+            title.push(Span::styled("◆ ", Style::default().fg(theme::ACCENT)));
         }
         let lit = state.tid().is_some() && state.tid() == selected;
         let block = card(title, lit, hovered(app, ThreadsHit::Core(core)));
@@ -347,10 +319,7 @@ fn render_cpu(f: &mut Frame, area: Rect, app: &App) {
         match *state {
             CoreState::Idle => {
                 lines.push(Line::from(Span::styled(" idle", style::idle())));
-                lines.push(Line::from(Span::styled(
-                    " no thread is waiting",
-                    style::label(),
-                )));
+                lines.push(Line::raw(""));
                 lines.push(Line::raw(""));
             }
             CoreState::Switching { tid, left } => {
@@ -368,10 +337,7 @@ fn render_cpu(f: &mut Frame, area: Rect, app: &App) {
                 ));
                 spans.push(Span::styled(format!(" {left} left"), style::label()));
                 lines.push(Line::from(spans));
-                lines.push(Line::from(Span::styled(
-                    " saving one, loading other",
-                    style::label(),
-                )));
+                lines.push(Line::raw(""));
             }
             CoreState::Running { tid, slice } => {
                 let pc = app.thread_pc(tid).unwrap_or(0);
@@ -390,7 +356,7 @@ fn render_cpu(f: &mut Frame, area: Rect, app: &App) {
                     lines.push(Line::from(spans));
                 } else {
                     lines.push(Line::from(Span::styled(
-                        format!(" ran {slice} ticks, no quantum"),
+                        format!(" ran {slice} ticks"),
                         style::label(),
                     )));
                 }
@@ -425,12 +391,7 @@ fn render_ready_queue(f: &mut Frame, area: Rect, app: &App) {
     let Some(sched) = app.scheduler() else {
         return;
     };
-    let title = if sched.config().policy == crate::falcon::sched::SchedPolicy::Priority {
-        "READY QUEUE — the most urgent goes next, first come first among equals"
-    } else {
-        "READY QUEUE — front goes next"
-    };
-    let inner = render_panel(f, area, panel::panel(title, PanelKind::Plain));
+    let inner = render_panel(f, area, panel::panel("READY QUEUE", PanelKind::Plain));
     let queue: Vec<Tid> = sched.ready_queue().collect();
     let selected = app.threads_selected_tid();
     let now = sched.now();
@@ -440,10 +401,7 @@ fn render_ready_queue(f: &mut Frame, area: Rect, app: &App) {
         f.render_widget(
             Paragraph::new(vec![
                 Line::raw(""),
-                Line::from(Span::styled(
-                    " (empty) — every live thread has a core or is blocked",
-                    style::label(),
-                )),
+                Line::from(Span::styled(" empty", style::label())),
             ]),
             inner,
         );
@@ -572,7 +530,7 @@ fn render_timeline(f: &mut Frame, area: Rect, app: &App) {
     };
     let now = sched.now();
     let label_w = 6u16;
-    let inner = render_panel(f, area, panel::panel("timeline — who ran on each core", PanelKind::Plain));
+    let inner = render_panel(f, area, panel::panel("timeline", PanelKind::Plain));
     let cols = inner.width.saturating_sub(label_w + 1).max(1) as u64;
     // Every tick so far, squeezed into the width: each column is a span of
     // ticks, shown as whatever held the core at the span's start.
@@ -620,7 +578,7 @@ fn render_timeline(f: &mut Frame, area: Rect, app: &App) {
         Span::styled(format!(" {:<w$}", "", w = label_w as usize), style::label()),
         Span::styled(
             format!(
-                "0 … {now}   {per_col} tick{} per column · digit/letter = thread · `·` switching · `─` idle",
+                "0 … {now} · {per_col} tick{}/column",
                 if per_col == 1 { "" } else { "s" }
             ),
             style::label(),
@@ -646,7 +604,7 @@ fn render_context(f: &mut Frame, area: Rect, app: &App) {
         Some(CoreState::Switching { .. })
     );
     let (state, state_color) = state_style(t.state, switching);
-    let title = format!("CONTEXT of T{tid} — the thread control block (↑/↓ picks another)");
+    let title = format!("CONTEXT of T{tid}");
     let inner = render_panel(f, area, panel::panel(title, PanelKind::Plain));
     let Some((cpu, live)) = app.thread_cpu(tid) else {
         return;
@@ -668,23 +626,18 @@ fn render_context(f: &mut Frame, area: Rect, app: &App) {
         ),
     ])];
 
-    // What this context is right now, in words.
+    // Where these registers are: live in a core, or saved and when.
     let explain = match t.state {
-        ThreadState::Running(core) if live => format!(
-            "On core {core}: these registers are in the core itself, changing every tick. When T{tid} leaves the core they are copied here."
-        ),
-        ThreadState::Running(core) => format!("Being loaded into core {core}."),
+        ThreadState::Running(core) if live => format!("live on core {core}"),
+        ThreadState::Running(core) => format!("loading into core {core}"),
         ThreadState::Ready => match t.last_leave {
-            Some((tick, core, reason)) => format!(
-                "Saved at tick {tick}, when it left core {core} ({}). Frozen while it waits; loaded back as is when it gets a core, and it resumes at pc.",
-                reason_text(reason)
-            ),
-            None => "Never ran yet: this is the context hart_start built — entry pc, its stack in sp, its argument in a0.".to_string(),
+            Some((tick, core, reason)) => {
+                format!("saved @{tick} ← core {core} ({})", reason_text(reason))
+            }
+            None => "never ran · as hart_start built it".to_string(),
         },
-        ThreadState::Blocked(on) => format!(
-            "Saved when it called thread_join(T{on}). It cannot be dispatched until T{on} exits; then it goes to the ready queue."
-        ),
-        ThreadState::Exited => "Finished: the registers as they were at hart_exit.".to_string(),
+        ThreadState::Blocked(on) => format!("saved at thread_join(T{on})"),
+        ThreadState::Exited => "as it was at hart_exit".to_string(),
     };
     for chunk in wrap(&explain, inner.width.saturating_sub(2) as usize) {
         lines.push(Line::from(Span::styled(format!(" {chunk}"), style::idle())));
@@ -764,24 +717,6 @@ fn render_context(f: &mut Frame, area: Rect, app: &App) {
         ),
     ]));
 
-    // What a context switch does, when there is room to say it.
-    let steps = [
-        "What a context switch does:",
-        "1  save the leaving thread's pc and registers here, in its TCB",
-        "2  put it at the back of the ready queue (or mark it blocked / exited)",
-        "3  load the next thread's TCB into the core's registers",
-        "4  empty the pipeline and fetch again from the new pc",
-        "   (switch cost: ticks the core spends on 1-4, running no thread)",
-    ];
-    if inner.height as usize >= lines.len() + steps.len() + 1 {
-        lines.push(Line::raw(""));
-        for (i, step) in steps.iter().enumerate() {
-            lines.push(Line::from(Span::styled(
-                format!(" {step}"),
-                if i == 0 { style::label() } else { style::idle() },
-            )));
-        }
-    }
     f.render_widget(Paragraph::new(lines), inner);
 }
 
@@ -861,13 +796,13 @@ fn render_events(f: &mut Frame, area: Rect, app: &App) {
         .take(room)
         .map(|e| {
             let what = match e.kind {
-                SchedEventKind::Spawn { parent: Some(p) } => format!("created by T{p} → ready queue"),
-                SchedEventKind::Spawn { parent: None } => "created (the program)".to_string(),
+                SchedEventKind::Spawn { parent: Some(p) } => format!("created by T{p}"),
+                SchedEventKind::Spawn { parent: None } => "created".to_string(),
                 SchedEventKind::Dispatch { core } => format!("context loaded → core {core}"),
                 SchedEventKind::Leave { core, reason } => {
                     format!("context saved ← core {core} ({})", reason_text(reason))
                 }
-                SchedEventKind::Wake => "woken: the thread it joined exited".to_string(),
+                SchedEventKind::Wake => "woken".to_string(),
                 SchedEventKind::Priority { priority } => format!("priority = {priority}"),
             };
             Line::from(vec![
@@ -964,7 +899,7 @@ mod tests {
         assert!(text.contains("READY QUEUE"), "{text}");
         assert!(text.contains("timeline"), "{text}");
         assert!(text.contains("CONTEXT of T"), "{text}");
-        assert!(text.contains("force context switch on core 0"), "{text}");
+        assert!(text.contains("force switch"), "{text}");
         assert!(text.contains("context saved ← core 0 (quantum over)"), "{text}");
         assert!(!app.threads_view.hits.borrow().is_empty());
     }
@@ -979,7 +914,7 @@ mod tests {
         }
         app.select_thread(1);
         let text = screen(&app);
-        assert!(text.contains("Never ran yet"), "{text}");
+        assert!(text.contains("never ran"), "{text}");
         // a0 = 77 = 0x4D, the argument.
         assert!(text.contains("0000004D"), "{text}");
     }
@@ -1014,7 +949,7 @@ mod tests {
     }
 
     #[test]
-    fn without_a_scheduler_the_tab_says_how_to_turn_one_on() {
+    fn without_a_scheduler_the_tab_says_where_to_turn_one_on() {
         let app = App::new(None);
         let text = screen(&app);
         assert!(text.contains("No scheduler"), "{text}");

@@ -465,22 +465,7 @@ fn render_help_popup(f: &mut Frame, area: Rect, app: &App) {
         ),
     );
 
-    let mut lines: Vec<Line<'static>> = content
-        .iter()
-        .map(|(key, desc)| {
-            if key.is_empty() {
-                Line::from("")
-            } else {
-                Line::from(vec![
-                    Span::styled(
-                        format!("{key:<18}"),
-                        Style::default().fg(theme::LABEL_Y).bold(),
-                    ),
-                    Span::styled(desc.to_string(), style::value()),
-                ])
-            }
-        })
-        .collect();
+    let mut lines = help_lines(content, inner.width);
 
     if total > 1 {
         lines.push(Line::from(""));
@@ -521,12 +506,53 @@ pub(crate) fn help_popup_rect(area: Rect, app: &App) -> Rect {
     let content = &pages[page];
 
     let popup_w = 64u16.min(area.width.saturating_sub(2));
-    let popup_h = (content.len() as u16 + 5).min(area.height.saturating_sub(4));
+    let rows = help_lines(content, popup_w.saturating_sub(2)).len() as u16;
+    let popup_h = (rows + 5).min(area.height.saturating_sub(4));
     let anchor = help_button_area(area);
     best_popup_rect(anchor, popup_w, popup_h, area)
 }
 
 type HelpEntry = (&'static str, &'static str);
+
+/// Columns of the key column in the help popup, its trailing gap included.
+const HELP_KEY_W: usize = 19;
+
+/// The help rows, each description wrapped under itself at `width`, so a long
+/// one reads in full instead of running off the popup.
+fn help_lines(content: &[HelpEntry], width: u16) -> Vec<Line<'static>> {
+    let room = usize::from(width).saturating_sub(HELP_KEY_W).max(16);
+    let mut lines = Vec::new();
+    for (key, desc) in content {
+        if key.is_empty() {
+            lines.push(Line::from(""));
+            continue;
+        }
+        let mut rows: Vec<String> = Vec::new();
+        let mut row = String::new();
+        for word in desc.split_whitespace() {
+            let needed = row.chars().count() + usize::from(!row.is_empty()) + word.chars().count();
+            if !row.is_empty() && needed > room {
+                rows.push(std::mem::take(&mut row));
+            }
+            if !row.is_empty() {
+                row.push(' ');
+            }
+            row.push_str(word);
+        }
+        rows.push(row);
+        for (i, text) in rows.into_iter().enumerate() {
+            let key = if i == 0 { *key } else { "" };
+            lines.push(Line::from(vec![
+                Span::styled(
+                    format!("{key:<w$} ", w = HELP_KEY_W - 1),
+                    Style::default().fg(theme::LABEL_Y).bold(),
+                ),
+                Span::styled(text, style::value()),
+            ]));
+        }
+    }
+    lines
+}
 
 fn help_pages(tab: Tab) -> Vec<Vec<HelpEntry>> {
     match tab {
@@ -675,9 +701,23 @@ fn help_pages(tab: Tab) -> Vec<Vec<HelpEntry>> {
             ("[r] / [f]", "restart / execution speed"),
             ("", ""),
             ("CPU", "one card per core: the thread on it, its quantum, who had the core before"),
-            ("READY QUEUE", "who waits for a core, next first, with the pc and sp each one saved"),
-            ("timeline", "one row per core; each column a span of ticks, the glyph is the thread"),
-            ("CONTEXT", "the selected thread's TCB: pc and 32 registers, live or as saved"),
+            (
+                "READY QUEUE",
+                "who waits for a core, next first, with the pc and sp each one saved; under priority the most urgent goes next, first come first among equals",
+            ),
+            (
+                "timeline",
+                "one row per core; each column a span of ticks: a digit or letter is the thread that ran, `·` a switch, `─` idle",
+            ),
+            (
+                "CONTEXT",
+                "the selected thread's TCB: pc and 32 registers, live on its core or as saved when it left; one that never ran holds what hart_start built (entry pc, its stack in sp, its argument in a0)",
+            ),
+            (
+                "context switch",
+                "save the leaving thread's pc and registers in its TCB, put it at the back of the queue (or mark it blocked / exited), load the next TCB, empty the pipeline and fetch from the new pc",
+            ),
+            ("switch cost", "ticks the core spends on a switch, running no thread"),
             ("WAIT / RESP / TURN", "ticks in the queue / first run − arrival / finish − arrival"),
             ("Settings", "THREAD SCHEDULING: policy, quantum, switch cost"),
         ]],

@@ -83,7 +83,7 @@ The **Threads** tab shows the scheduler at work:
 - **CPU**: one card per core with the thread it runs, a bar for how much of its quantum is gone, its PC, and which thread had the core before (and why it left). A core switching shows the switch cost being paid;
 - **READY QUEUE**: one card per waiting thread, next first, with the PC and stack pointer it saved, how long it has waited and why it left its core (`quantum`, `yield`, `forced`, `new`…). Blocked and finished threads are listed under it;
 - **timeline**: one row per core, every tick so far squeezed into the width, each column showing the thread that ran (`0`-`9`, `a`-`z`), `·` while switching and `─` while idle. The selected thread is highlighted;
-- **CONTEXT**: the selected thread's control block (TCB): PC with the instruction there, and all 32 registers — live while it runs on a core, frozen as saved while it waits — with its times and counters, and the four steps of a context switch;
+- **CONTEXT**: the selected thread's control block (TCB): PC with the instruction there, and all 32 registers — live while it runs on a core, frozen as saved while it waits — with its times and counters (what a context switch does is in the tab's `?` help);
 - **threads** and **events**: every thread with its state, wait, response and turnaround, and the latest saves and loads of contexts.
 
 You can drive it by hand:
@@ -91,7 +91,7 @@ You can drive it by hand:
 | Key | Mouse | Action |
 |---|---|---|
 | `↑` `↓` `←` `→` | click a card or a row | select a thread; its context shows in CONTEXT |
-| `x` | `force context switch` | take the selected core from its thread now, as a timer interrupt would: its context is saved and it goes to the back of the queue, and the next thread is loaded |
+| `x` | `force switch` | take the selected core from its thread now, as a timer interrupt would: its context is saved and it goes to the back of the queue, and the next thread is loaded |
 | `Enter` | `put Tn on core` | put the selected (ready) thread on the selected core now, whoever is first in line |
 | `[` `]` | click a core card | select a core |
 | `s` / `p` | `step` / `run` | one tick / run and pause |
