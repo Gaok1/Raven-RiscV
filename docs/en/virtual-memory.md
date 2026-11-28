@@ -545,7 +545,7 @@ The stats subtab shows the rolling chart and the totals. Capture a snapshot with
 
 ## 17. The Virtual Memory tab
 
-The **Virtual Memory** tab is the central panel for everything this document explains. Its header carries five subtabs — **walk · tlb · map · stats · config** — the execution controls (speed / state / step / back / reset), `flush tlb` and `results`, and one line of state: `Sv32 · auto · translating`, or, when nothing is translated, **why** — with the fix one click away (`turn on`, `install map`). With virtual memory off, the tab opens on a short introduction and the `turn on` button.
+The **Virtual Memory** tab is the central panel for everything this document explains. Its header carries five subtabs — **walk · tlb · map · stats · config** — the execution controls (speed / state / step / back / reset), `flush tlb` and `results`, and one line of state: `Sv32 · auto · translating`, or, when nothing is translated, **why** — with the fix one click away (`turn on`, `install map`). With virtual memory off, each subtab shows just that and the `turn on` button; what the tab is for is in its guide.
 
 Press `?` on the tab for its **guide**: a scrollable, bilingual text (`l` switches between English and Portuguese) with its sections listed on the left — how translation works, what every panel shows, every key, and a glossary. Each acronym is spelled out the first time it appears. From the guide, `t` starts the guided tour.
 

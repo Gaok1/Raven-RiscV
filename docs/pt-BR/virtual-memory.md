@@ -545,7 +545,7 @@ A subaba stats mostra o gráfico rolante e os totais. Capture um snapshot com `s
 
 ## 17. A aba Virtual Memory do simulador
 
-A aba **Virtual Memory** é o painel central de tudo que este documento explica. O cabeçalho dela traz cinco subabas — **walk · tlb · map · stats · config** —, os controles de execução (speed / state / step / back / reset), `flush tlb` e `results`, e uma linha de estado: `Sv32 · auto · translating` ou, quando nada é traduzido, **por quê** — com a correção a um clique (`turn on`, `install map`). Com a memória virtual desligada, a aba abre numa introdução curta com o botão `turn on`.
+A aba **Virtual Memory** é o painel central de tudo que este documento explica. O cabeçalho dela traz cinco subabas — **walk · tlb · map · stats · config** —, os controles de execução (speed / state / step / back / reset), `flush tlb` e `results`, e uma linha de estado: `Sv32 · auto · translating` ou, quando nada é traduzido, **por quê** — com a correção a um clique (`turn on`, `install map`). Com a memória virtual desligada, cada subaba mostra só isso e o botão `turn on`; para que a aba serve está no guia dela.
 
 Aperte `?` na aba para abrir o **guia**: um texto com rolagem, em português e inglês (`l` troca o idioma), com as seções listadas à esquerda — como a tradução funciona, o que cada painel mostra, todas as teclas e um glossário. Cada sigla aparece por extenso na primeira vez. Do guia, `t` começa o tour guiado.
 

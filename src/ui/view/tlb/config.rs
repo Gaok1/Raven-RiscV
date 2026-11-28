@@ -1,17 +1,18 @@
 // ui/view/tlb/config.rs — how virtual memory is set up.
 //
-//   ╭─ Configuration ──────────────────────────────── every change applies at once ─╮
+//   ╭─ Configuration ─────────────────────────────────────────────────────────────────╮
 //   │ TRANSLATION ───────────────────────────  TLB ────────────────────────────────  │
 //   │ mode      off   auto   program           state     on   off                    │
-//   │           the simulator writes …        entries   4  8  16  32  64  128       │
+//   │                                          entries   4  8  16  32  64  128       │
 //   │ PAGE MAP ──────────────────────────────  ways      1  2  4  8  all             │
-//   │ perms     R  W  X  U                     policy    LRU  FIFO  Random  …        │
-//   │ global    off                            cycles    hit 1   walk 20             │
-//   │ ASID      0                                                                     │
+//   │ perms     R  W  X  U                               8 sets of 4 ways            │
+//   │ global    off                            policy    LRU  FIFO  Random  …        │
+//   │ ASID      0                              cycles    hit 1   walk 20             │
 //   ╰─────────────────────────────────────────────────────────────────────────────────╯
 //
 // Every option is on screen, the chosen one lit: a reader sees the choice
-// instead of cycling through it to find out what there is.
+// instead of cycling through it to find out what there is. What each one
+// does is in the guide, not under the control.
 
 use ratatui::{Frame, prelude::*, widgets::Paragraph};
 
@@ -46,7 +47,7 @@ enum Row {
     Blank,
     Rule(&'static str),
     Text(Vec<Span<'static>>),
-    /// An explanation under a control — the first thing to go when the
+    /// A derived value under a control — the first thing to go when the
     /// screen is short.
     Note(String),
     Controls(&'static str, Toolbar<VmHit>),
@@ -83,11 +84,7 @@ pub(super) fn render(f: &mut Frame, area: Rect, app: &App) {
     let inner = render_panel(
         f,
         area,
-        panel::panel_state(
-            "Configuration",
-            "every change applies at once",
-            PanelKind::Accent,
-        ),
+        panel::panel("Configuration", PanelKind::Accent),
     );
     if inner.height == 0 || inner.width < 20 {
         return;
@@ -172,26 +169,11 @@ fn translation_rows(app: &App) -> Vec<Row> {
             .map(|m| (VmHit::Mode(m), m.as_str().to_string(), m == mode)),
     );
     rows.push(Row::Controls("mode", modes));
-    let about: &[&str] = match mode {
-        VmMode::Off => &["addresses go straight to memory; nothing is translated"],
-        VmMode::Auto => &[
-            "the simulator writes an identity page table when a",
-            "program loads, and translates even in M-mode",
-        ],
-        VmMode::Program => &[
-            "your program writes satp and its own page tables;",
-            "M-mode bypasses translation, as on real hardware",
-        ],
-    };
-    rows.extend(about.iter().map(|line| dim(*line)));
     rows.push(Row::Blank);
 
+    // The page map is the auto mode's; its controls go inert in the others.
     let auto = mode == VmMode::Auto;
-    rows.push(Row::Rule(if auto {
-        "PAGE MAP"
-    } else {
-        "PAGE MAP · auto mode only"
-    }));
+    rows.push(Row::Rule("PAGE MAP"));
     let spec = app.tlb.page_map;
     let mut perms = Toolbar::with_gap(1);
     for (i, (on, name)) in [
@@ -225,12 +207,10 @@ fn translation_rows(app: &App) -> Vec<Row> {
         ),
         auto,
     );
-    global.text(vec![Span::styled("every leaf is shared by all ASIDs", style::idle())]);
     rows.push(Row::Controls("global", global));
 
     let mut asid = Toolbar::new();
     asid.span(VmHit::Edit(VmField::Asid), None, number(app, VmField::Asid), auto);
-    asid.text(vec![Span::styled("0–511, written into satp", style::idle())]);
     rows.push(Row::Controls("ASID", asid));
     rows.push(Row::Blank);
 
@@ -244,7 +224,7 @@ fn translation_rows(app: &App) -> Vec<Row> {
                     style::value(),
                 ),
                 Span::styled(
-                    format!(" · {}, below the stacks", size_long(u64::from(layout.bytes()))),
+                    format!(" · {}", size_long(u64::from(layout.bytes()))),
                     style::idle(),
                 ),
             ]));
@@ -256,11 +236,10 @@ fn translation_rows(app: &App) -> Vec<Row> {
                         format!("{}–{}", hex(u64::from(lo), 8), hex(u64::from(hi), 8)),
                         style::value(),
                     ),
-                    Span::styled(" in 4 KiB pages · the rest in 4 MiB pages", style::idle()),
+                    Span::styled(" · 4 KiB pages", style::idle()),
                 ]));
             }
         }
-        None if auto => rows.push(dim("written at the next load, or with install map")),
         None => {}
     }
     rows
@@ -271,15 +250,12 @@ fn tlb_rows(app: &App) -> Vec<Row> {
     let on = app.session.tlb_enabled;
     let mut rows = vec![Row::Rule("TLB")];
 
-    let mut state = segmented(
+    let state = segmented(
         app,
         [(true, "on"), (false, "off")]
             .into_iter()
             .map(|(value, label)| (VmHit::TlbOn(value), label.to_string(), on == value)),
     );
-    if !on {
-        state.text(vec![Span::styled("every access walks", style::idle())]);
-    }
     rows.push(Row::Controls("state", state));
 
     let entries = segmented(
@@ -314,7 +290,6 @@ fn tlb_rows(app: &App) -> Vec<Row> {
             .map(|(p, name)| (VmHit::Policy(p), name.to_string(), cfg.replacement == p)),
     );
     rows.push(Row::Controls("policy", policy));
-    rows.push(dim(super::replacement_label(cfg.replacement)));
 
     let mut cycles = Toolbar::with_gap(1);
     cycles.text(vec![Span::styled(" hit", style::idle())]);
@@ -332,14 +307,5 @@ fn tlb_rows(app: &App) -> Vec<Row> {
         true,
     );
     rows.push(Row::Controls("cycles", cycles));
-    rows.push(dim(if app.session.cache_enabled {
-        "walk is the walker's own; each PTE read adds its cache cost"
-    } else {
-        "walk is the whole walk while the caches are off"
-    }));
-    rows.push(dim("entries, ways and policy rebuild the TLB empty"));
-    if app.tlb.edit.is_some() {
-        rows.push(dim("enter keeps · esc drops · tab next field"));
-    }
     rows
 }

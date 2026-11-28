@@ -5,14 +5,14 @@
 //   │ lw a0, 8(sp)    load · priv M · pc 0x00400010                      │
 //   │ VA 0x7fffeff8   VPN[1] 0x1ff    VPN[0] 0x3fe    offset 0xff8        │
 //   │                 0111111111      1111111110      111111111000        │
-//   │  1  TLB      set 6 (VPN 0x7fffe mod 8) · no way matches       miss  │
+//   │  1  TLB      set 6 (0x7fffe mod 8) · no match                 MISS  │
 //   │  2  root     satp → table at 0x00ffc000                             │
-//   │  3  VPN[1]   PTE[0x1ff] @ 0x00ffc7fc = 0x003fe801  pointer → …  RAM +12 │
+//   │  3  VPN[1]   PTE[0x1ff] @ 0x00ffc7fc = 0x003fe801  → table …    RAM +12 │
 //   │  4  VPN[0]   PTE[0x3fe] @ 0x00ffaff8 = 0x000100d7  leaf · 4 KiB …  L1 +1 │
 //   │  5  PA       0x00040ff8 = frame 0x00040000 + offset 0xff8  +33 cyc  │
 //   │  6  TLB ←    set 6 · way 1 · evicted VPN 0x00406                    │
 //   ╰─────────────────────────────────────────────────────────────────────╯
-//   ╭─ History ───────────────────────────────────────────── newest first ─╮
+//   ╭─ History ────────────────────────────────────────────────────────────╮
 //
 // Each field of the address keeps one colour throughout: the VPN[1] bits, the
 // root PTE they index, and so on; the offset is the same teal in VA and PA.
@@ -92,7 +92,7 @@ fn render_access(
         _ => super::core_title(app, "Access"),
     };
     let state = if app.tlb.pinned.is_some() {
-        "pinned · g follows again".to_string()
+        "pinned".to_string()
     } else if current.is_some() {
         format!("following {}", app.tlb.follow.label())
     } else {
@@ -104,12 +104,7 @@ fn render_access(
     }
 
     let Some(rec) = current else {
-        super::render_empty(
-            f,
-            inner,
-            app,
-            "No translation yet — step or run the program to see one.",
-        );
+        super::render_empty(f, inner, app, "No translations yet.");
         return;
     };
 
@@ -300,14 +295,7 @@ fn step_lines(
             &mut n,
             "TLB",
             theme::TEXT,
-            vec![Span::styled(
-                if compact {
-                    "off — every access walks"
-                } else {
-                    "off — every translation walks the page table"
-                },
-                style::label(),
-            )],
+            vec![Span::styled("off", style::label())],
         ));
     } else {
         let (small, _) = rec.probed_sets[0];
@@ -320,24 +308,11 @@ fn step_lines(
                 format!(" ({} mod {sets})", hex(vpn, vpn_digits)),
                 style::label(),
             ));
-            if let Some(&(mega, size)) = rec.probed_sets.get(1)
-                && mega != small
-                && width >= 120
-            {
-                content.push(Span::styled(
-                    format!(" · set {mega} for {} pages", size_long(size)),
-                    style::label(),
-                ));
-            }
         }
         let result = match (rec.hit_entry, rec.rewalk_for_dirty) {
-            (Some(slot), false) => format!(" · way {} matches", slot % ways),
-            (Some(slot), true) => format!(
-                " · way {} matches a clean page → walk again to set D",
-                slot % ways
-            ),
-            (None, _) if compact => " · no way matches".to_string(),
-            (None, _) => format!(" · none of its {ways} ways matches"),
+            (Some(slot), false) => format!(" · way {}", slot % ways),
+            (Some(slot), true) => format!(" · way {} · clean, walks to set D", slot % ways),
+            (None, _) => " · no match".to_string(),
         };
         content.push(Span::styled(result, style::label()));
         // The probe's own result. A hit can still fault on permissions; the
@@ -401,22 +376,15 @@ fn step_lines(
         };
         match entry.kind {
             TableEntryKind::Invalid => content.push(Span::styled(
-                if compact {
-                    "V=0: unmapped"
-                } else {
-                    "V=0 — nothing is mapped here"
-                },
+                "invalid (V=0)",
                 Style::default().fg(theme::DANGER).bold(),
             )),
             TableEntryKind::Reserved => content.push(Span::styled(
-                "reserved encoding (W without R)",
+                "reserved (W without R)",
                 Style::default().fg(theme::DANGER).bold(),
             )),
             TableEntryKind::Pointer { table } => {
-                content.push(Span::styled(
-                    if compact { "→ table " } else { "pointer → table " },
-                    style::label(),
-                ));
+                content.push(Span::styled("→ table ", style::label()));
                 content.push(Span::styled(hex(table, 8), style::value()));
             }
             TableEntryKind::Leaf {
@@ -491,12 +459,6 @@ fn step_lines(
                 hex(low, (page.trailing_zeros() as usize).div_ceil(4)),
                 Style::default().fg(theme::VA_OFFSET).bold(),
             ));
-            if !compact {
-                content.push(Span::styled(
-                    format!(" ({} page: VPN[0] passes through too)", size_long(page)),
-                    style::label(),
-                ));
-            }
         } else {
             content.push(Span::styled("offset ", style::label()));
             content.push(Span::styled(
@@ -521,25 +483,18 @@ fn step_lines(
                 style::label(),
             )),
             None if rec.rewalk_for_dirty => {
-                content.push(Span::styled(" · same entry, now dirty", style::label()))
+                content.push(Span::styled(" · now dirty", style::label()))
             }
-            None => content.push(Span::styled(" · the way was free", style::label())),
+            None => {}
         }
         let written = match (rec.set_accessed, rec.set_dirty, compact) {
             (_, _, true) | (false, false, _) => "",
-            (true, true, _) => " · A and D set in the PTE",
-            (true, false, _) => " · A set in the PTE",
-            (false, true, _) => " · D set in the PTE",
+            (true, true, _) => " · A D set",
+            (true, false, _) => " · A set",
+            (false, true, _) => " · D set",
         };
         content.push(Span::styled(written, style::label()));
         lines.push(step(&mut n, "TLB ←", theme::ACCENT, content));
-    } else if rec.outcome == TranslationOutcome::Walked && rec.probed_sets.is_empty() {
-        lines.push(step(
-            &mut n,
-            "TLB",
-            theme::TEXT,
-            vec![Span::styled("off — nothing kept for next time", style::label())],
-        ));
     }
     lines
 }
@@ -556,7 +511,7 @@ fn render_history(
     let inner = render_panel(
         f,
         area,
-        panel::panel_state("History", "newest first · click to inspect", PanelKind::Plain),
+        panel::panel("History", PanelKind::Plain),
     );
     if inner.height < 2 || inner.width < 20 {
         return;
@@ -576,7 +531,7 @@ fn render_history(
     }
     bar.separator();
     bar.text(vec![Span::styled(
-        format!("{} of the last {} translations", rows.len(), records.len()),
+        format!("{} / {}", rows.len(), records.len()),
         style::idle(),
     )]);
     let mut first = vec![Span::raw(" ")];
@@ -666,9 +621,9 @@ fn render_history(
     if rows.is_empty() {
         lines.push(Line::from(Span::styled(
             match app.tlb.filter {
-                HistoryFilter::All => "  nothing translated yet",
-                HistoryFilter::Misses => "  no misses among the kept translations",
-                HistoryFilter::Faults => "  no faults among the kept translations",
+                HistoryFilter::All => "  no translations",
+                HistoryFilter::Misses => "  no misses",
+                HistoryFilter::Faults => "  no faults",
             },
             style::label(),
         )));

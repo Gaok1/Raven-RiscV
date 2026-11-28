@@ -157,10 +157,7 @@ pub(super) fn idle_notice(app: &App) -> Option<(String, Option<(VmHit, &'static 
         return None;
     }
     match app.vm_mode() {
-        VmMode::Off => Some((
-            "virtual memory is off: every address is physical".into(),
-            Some((VmHit::TurnOn, "turn on")),
-        )),
+        VmMode::Off => Some(("off".into(), Some((VmHit::TurnOn, "turn on")))),
         VmMode::Auto => Some((
             translation
                 .idle_reason()
@@ -168,30 +165,24 @@ pub(super) fn idle_notice(app: &App) -> Option<(String, Option<(VmHit, &'static 
             Some((VmHit::InstallMap, "install map")),
         )),
         VmMode::Program => Some((
-            format!(
-                "{} — the program writes satp and drops to S/U itself",
-                translation
-                    .idle_reason()
-                    .unwrap_or_else(|| "not translating".into())
-            ),
+            translation
+                .idle_reason()
+                .unwrap_or_else(|| "not translating".into()),
             None,
         )),
     }
 }
 
-/// A view with nothing to show yet: one sentence, and the action that would
+/// A view with nothing to show yet: one line, and the action that would
 /// change that when there is one.
 pub(super) fn render_empty(f: &mut Frame, inner: Rect, app: &App, fallback: &str) {
     if inner.height == 0 {
         return;
     }
-    if app.vm_mode() == VmMode::Off && inner.height >= INTRO_MIN_H && inner.width >= 50 {
-        render_intro(f, inner, app);
-        return;
-    }
-    let (text, action) = match idle_notice(app) {
-        Some((reason, action)) => (format!("Not translating: {reason}."), action),
-        None => (fallback.to_string(), None),
+    let (text, action) = match (app.vm_mode(), idle_notice(app)) {
+        (VmMode::Off, Some((_, action))) => ("Virtual memory is off.".to_string(), action),
+        (_, Some((reason, action))) => (format!("Not translating: {reason}."), action),
+        (_, None) => (fallback.to_string(), None),
     };
     let y = inner.y + inner.height.saturating_sub(2) / 2;
     let mut lines = vec![Line::from(Span::styled(format!(" {text}"), style::label()))];
@@ -208,77 +199,6 @@ pub(super) fn render_empty(f: &mut Frame, inner: Rect, app: &App, fallback: &str
         Paragraph::new(lines),
         Rect::new(inner.x, y, inner.width, height),
     );
-}
-
-/// Rows the welcome needs without its list of subtabs; a shorter panel says
-/// it in one line.
-const INTRO_MIN_H: u16 = 11;
-
-/// What the tab shows before virtual memory is on: what it is for, the button
-/// that starts it, what each subtab holds, and where the guide is. Acronyms
-/// are spelled out, since this is the first thing a newcomer reads.
-fn render_intro(f: &mut Frame, inner: Rect, app: &App) {
-    let width = usize::from(inner.width.saturating_sub(2)).min(96);
-    let mut lines = Vec::new();
-    if inner.height >= INTRO_MIN_H + 2 {
-        lines.push(Line::raw(""));
-    }
-    lines.push(Line::from(Span::styled(
-        " Virtual memory is off: every address goes straight to memory.",
-        Style::default().fg(theme::TEXT).bold(),
-    )));
-    lines.push(Line::raw(""));
-    lines.extend(crate::ui::view::guide::paragraph(
-        "Turn it on to watch the **MMU** (Memory Management Unit) translate each **VA** (virtual address) the program uses into a **PA** (physical address): first through the **TLB** (Translation Lookaside Buffer), a cache of recent translations, and on a miss through the page table in memory.",
-        width,
-        1,
-    ));
-    lines.push(Line::raw(""));
-
-    // The button, placed where its line lands so a click on it registers.
-    let button_y = inner.y + lines.len() as u16;
-    let mut bar = Toolbar::new();
-    bar.action(VmHit::TurnOn, "turn on", chip(app, VmHit::TurnOn, false), theme::ACCENT);
-    let mut row = vec![Span::raw(" ")];
-    row.extend(place(app, &bar, inner.x + 1, button_y, |id| id));
-    row.push(Span::styled("   then ", style::label()));
-    row.push(Span::styled("s", style::key()));
-    row.push(Span::styled(" steps to the next translation, ", style::label()));
-    row.push(Span::styled("p", style::key()));
-    row.push(Span::styled(" runs", style::label()));
-    lines.push(Line::from(row));
-    lines.push(Line::raw(""));
-
-    // The list of subtabs goes first when the panel is short: the header
-    // already names them, and the guide line below says where to read more.
-    let subtabs_fit = lines.len() + 5 + 2 + 1 <= usize::from(inner.height);
-    for (name, what) in [
-        ("walk", "one translation, step by step, and the ones before it"),
-        ("tlb", "the TLB, set by set and way by way"),
-        ("map", "the page table the translations are read from"),
-        ("stats", "hit rate, what the misses cost, and why they happened"),
-        ("config", "the mode, the TLB's shape, what the pages allow"),
-    ]
-    .into_iter()
-    .filter(|_| subtabs_fit)
-    {
-        lines.push(Line::from(vec![
-            Span::styled(format!("   {name:<8}"), Style::default().fg(theme::ACCENT).bold()),
-            Span::styled(what, style::label()),
-        ]));
-    }
-    if subtabs_fit {
-        lines.push(Line::raw(""));
-    }
-    lines.push(Line::from(vec![
-        Span::raw(" "),
-        Span::styled("?", style::key()),
-        Span::styled(
-            " opens the guide: how translation works, what every panel shows, every key.",
-            style::label(),
-        ),
-    ]));
-    f.render_widget(Paragraph::new(lines), inner);
 }
 
 /// `title`, naming the core it belongs to when each core keeps a TLB of its
@@ -495,10 +415,6 @@ fn render_header(f: &mut Frame, area: Rect, app: &App) {
         area,
     );
 }
-
-// One spelling for a policy, wherever it is shown: the Cache Config pane owns
-// it, and the VM config must not drift onto its own wording.
-pub(super) use crate::ui::view::cache::config::replacement_label;
 
 #[cfg(test)]
 mod tests {

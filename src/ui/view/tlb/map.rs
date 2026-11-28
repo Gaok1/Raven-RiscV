@@ -72,10 +72,6 @@ fn render_top_line(f: &mut Frame, area: Rect, app: &App, columns: &[MapColumn]) 
             format!("0x{query}█"),
             Style::default().fg(theme::TEXT).bold(),
         ));
-        spans.push(Span::styled(
-            "   enter traces it · esc cancels",
-            style::idle(),
-        ));
         f.render_widget(Paragraph::new(Line::from(spans)), area);
         return;
     }
@@ -100,7 +96,7 @@ fn render_top_line(f: &mut Frame, area: Rect, app: &App, columns: &[MapColumn]) 
         spans.push(Span::styled(what, style::label()));
     }
 
-    // Right side: what is traced, and how to change it.
+    // Right side: what is traced, and the controls that change it.
     let mut bar = Toolbar::new();
     let tracing = match (app.tlb.map_target, app.vm_current()) {
         (Some(target), _) => format!("tracing {}", hex(target, 8)),
@@ -116,14 +112,14 @@ fn render_top_line(f: &mut Frame, area: Rect, app: &App, columns: &[MapColumn]) 
     if pinned {
         bar.action(
             VmHit::MapFollow,
-            "g current access",
+            "current access",
             chip(app, VmHit::MapFollow, false),
             theme::ACCENT,
         );
     }
     bar.action(
         VmHit::MapQuery,
-        "/ go to address",
+        "go to address",
         chip(app, VmHit::MapQuery, false),
         theme::ACCENT,
     );
@@ -361,16 +357,8 @@ fn render_detail(
                         style::label(),
                     )));
                 }
-                _ => lines.push(Line::from(Span::styled(
-                    " nothing mapped: an access here faults",
-                    style::label(),
-                ))),
+                _ => lines.push(Line::from(Span::styled(" invalid", style::label()))),
             }
-            lines.push(Line::raw(""));
-            lines.push(Line::from(Span::styled(
-                " → or enter lists them one by one",
-                style::idle(),
-            )));
         }
         MapRow::One(entry) => lines.extend(entry_detail(entry, column, scheme, translation, coverage)),
     }
@@ -422,28 +410,22 @@ fn entry_detail(
     let va = column.va_base + entry.index * coverage;
     match entry.kind {
         TableEntryKind::Invalid => lines.push(Line::from(Span::styled(
-            " V=0: nothing is mapped — an access here page-faults",
+            " invalid (V=0)",
             style::label(),
         ))),
         TableEntryKind::Reserved => lines.push(Line::from(Span::styled(
-            " W=1 with R=0 is reserved — an access here page-faults",
+            " reserved (W without R)",
             style::danger(),
         ))),
         TableEntryKind::Pointer { table } => {
             lines.push(Line::from(vec![
-                Span::styled(" points to the table at ", style::label()),
+                Span::styled(" → table ", style::label()),
                 Span::styled(hex(table, 8), style::value()),
             ]));
-            lines.push(Line::from(Span::styled(
-                format!(
-                    " which maps VA {}–{}",
-                    hex(va, 8),
-                    hex(va + coverage - 1, 8)
-                ),
-                style::label(),
-            )));
-            lines.push(Line::raw(""));
-            lines.push(Line::from(Span::styled(" → opens it", style::idle())));
+            lines.push(Line::from(vec![
+                Span::styled(" maps VA ", style::label()),
+                Span::styled(format!("{}–{}", hex(va, 8), hex(va + coverage - 1, 8)), style::value()),
+            ]));
         }
         TableEntryKind::Leaf {
             frame,
@@ -467,7 +449,9 @@ fn entry_detail(
             if global {
                 facts.push("global".into());
             }
-            facts.push(if accessed { "accessed" } else { "not yet accessed" }.into());
+            if accessed {
+                facts.push("accessed".into());
+            }
             if dirty {
                 facts.push("dirty".into());
             }

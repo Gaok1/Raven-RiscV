@@ -2,8 +2,8 @@
 //
 //   ╭─ Summary ────────────────────────────────────────────────────────────╮
 //   │ hit rate 96.2%   hits 1812   misses 71   faults 0   evictions 12      │
-//   │ cost     1420 cycles walking page tables · 11.8% of the run's 12034   │
-//   │ reach    32 entries · the program has touched 19 pages ✓              │
+//   │ cost     1420 cycles · 11.8% of 12034                                 │
+//   │ reach    32 entries · 19 pages in use (76 KiB) ✓ fits                 │
 //   ╰───────────────────────────────────────────────────────────────────────╯
 //   ╭─ Hit rate ────────────────────────────╮╭─ Why it missed ──────────────╮
 //   ╭─ Snapshots ───────────────────────────────────────────────────────────╮
@@ -116,11 +116,9 @@ fn render_summary(f: &mut Frame, area: Rect, app: &App) {
         ),
         Span::styled(
             if narrow {
-                format!(" walking · {share:.1}% of the run")
+                format!(" · {share:.1}%")
             } else {
-                format!(
-                    " walking page tables · {share:.1}% of the run's {program_cycles} cycles"
-                )
+                format!(" · {share:.1}% of {program_cycles}")
             },
             style::label(),
         ),
@@ -133,19 +131,19 @@ fn render_summary(f: &mut Frame, area: Rect, app: &App) {
     let (verdict, verdict_color) = if pages == 0 {
         ("", theme::IDLE)
     } else if pages <= entries {
-        (" ✓ they all fit", theme::RUNNING)
+        (" ✓ fits", theme::RUNNING)
     } else {
-        (" ✗ more pages than entries", theme::PAUSED)
+        (" ✗ exceeds", theme::PAUSED)
     };
     let reach_line = Line::from(vec![
         Span::styled(" reach    ", style::idle()),
         Span::styled(format!("{entries} entries"), style::value()),
         Span::styled(
             if narrow {
-                format!(" · {pages} pages touched")
+                format!(" · {pages} pages in use")
             } else {
                 format!(
-                    " · the program has touched {pages} pages ({})",
+                    " · {pages} pages in use ({})",
                     size_long(stats.first_touch_bytes)
                 )
             },
@@ -163,7 +161,7 @@ fn render_summary(f: &mut Frame, area: Rect, app: &App) {
             if translation.tlb_enabled() {
                 ""
             } else {
-                " · off: every access walks"
+                " · off"
             }
         ),
         style::label(),
@@ -185,41 +183,24 @@ fn render_miss_causes(f: &mut Frame, area: Rect, app: &App) {
     let stats = translation.tlb_stats();
     let total = stats.misses.max(1) as f64;
     let rows = [
-        (
-            "first touch of a page",
-            stats.first_touches,
-            "unavoidable",
-            theme::IDLE,
-        ),
-        (
-            "page held before, lost",
-            stats.returning_misses(),
-            "bigger TLB helps",
-            theme::PAUSED,
-        ),
-        (
-            "store to a clean page",
-            stats.dirty_rewalks,
-            "sets D",
-            theme::IDLE,
-        ),
-        ("no mapping", stats.walk_faults, "page fault", theme::DANGER),
+        ("first touch", stats.first_touches, theme::TEXT),
+        ("held before, lost", stats.returning_misses(), theme::PAUSED),
+        ("store to a clean page", stats.dirty_rewalks, theme::TEXT),
+        ("no mapping", stats.walk_faults, theme::DANGER),
     ];
     let mut lines = Vec::new();
-    for (label, count, note, color) in rows {
+    for (label, count, color) in rows {
         let pct = count as f64 / total * 100.0;
         lines.push(Line::from(vec![
             Span::styled(format!(" {label:<23}"), style::label()),
             Span::styled(
                 format!("{count:>6}"),
-                Style::default().fg(theme::TEXT).bold(),
+                Style::default()
+                    .fg(if count > 0 { color } else { theme::TEXT })
+                    .bold(),
             ),
             Span::styled(format!(" {pct:>3.0}%"), style::idle()),
         ]));
-        lines.push(Line::from(Span::styled(
-            format!("   {note}"),
-            Style::default().fg(color),
-        )));
     }
     f.render_widget(Paragraph::new(lines), inner);
 }
@@ -232,11 +213,7 @@ fn render_hit_chart(f: &mut Frame, area: Rect, app: &App) {
         .unwrap_or_default();
     if pts.is_empty() || area.height < 5 {
         let inner = render_panel(f, area, block);
-        let msg = if pts.is_empty() {
-            "  no data yet — run a program with virtual memory on"
-        } else {
-            "  (chart hidden — the terminal is too short)"
-        };
+        let msg = if pts.is_empty() { "  no data" } else { "" };
         if super::idle_notice(app).is_some() && pts.is_empty() {
             super::render_empty(f, inner, app, msg);
         } else {
@@ -279,16 +256,7 @@ fn render_hit_chart(f: &mut Frame, area: Rect, app: &App) {
 /// Session snapshots, translation lens: the same list as the Cache tab.
 fn render_history_table(f: &mut Frame, area: Rect, app: &App) {
     let is_running = app.session.is_running;
-    let state = if is_running {
-        "pause to inspect"
-    } else {
-        "enter opens · d deletes"
-    };
-    let inner = render_panel(
-        f,
-        area,
-        panel::panel_state("Snapshots", state, PanelKind::Plain),
-    );
+    let inner = render_panel(f, area, panel::panel("Snapshots", PanelKind::Plain));
     if inner.height == 0 {
         return;
     }
@@ -313,7 +281,7 @@ fn render_history_table(f: &mut Frame, area: Rect, app: &App) {
                 t.page_faults,
                 t.evictions
             ),
-            None => format!("  {:<14}  (virtual memory was off)", snap.label),
+            None => format!("  {:<14}  virtual memory off", snap.label),
         };
         let style = if is_running {
             Style::default().fg(theme::IDLE)

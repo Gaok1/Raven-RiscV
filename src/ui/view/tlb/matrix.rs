@@ -1,12 +1,13 @@
 // ui/view/tlb/matrix.rs — the TLB as a sets × ways matrix.
 //
 //   ╭─ TLB ─────────────────────────────────────── 8 sets × 4 ways · LRU ─╮
-//   │ access 0x7fffeff8 · VPN 0x7fffe → set 6 · a 4 MiB page would be in 7 │
+//   │ access 0x7fffeff8 · VPN 0x7fffe mod 8 → set 6 · miss                 │
 //   │  set   way 0                    way 1                    way 2      │
 //   │    0   4K 00400→00400 R-X- 2    4K 10000→10000 RW-U 1    ·          │
 //   │  ▸ 6   4K 00406→00406 RW-U 2    4K 7fffe→00040 RW-U 1 ●  ·          │
 //   │ set 6 · way 1 ───────────────────────────────────────────────────── │
-//   │ VPN 0x7fffe → PPN 0x00040 · 4 KiB · ASID 0 · RW-U · dirty           │
+//   │ VPN 0x7fffe → PPN 0x00040 · 4 KiB page · RW-U · ASID 0 · recency 1  │
+//   │ maps VA 0x7fffe000–0x7fffefff to PA 0x00040000–0x00040fff           │
 //   ╰──────────────────────────────────────────────────────────────────────╯
 //
 // A matrix that does not fit the width becomes a row of set tabs over the
@@ -29,7 +30,7 @@ const CELL_W: u16 = 25;
 /// Columns of the set label in front of each row.
 const SET_W: u16 = 7;
 /// Rows under the matrix for the selected entry.
-const DETAIL_H: u16 = 5;
+const DETAIL_H: u16 = 3;
 
 /// What the current access did to a slot.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -85,7 +86,7 @@ pub(super) fn render(f: &mut Frame, area: Rect, app: &App) {
 
     // ── Where the current access goes ──
     f.render_widget(
-        Paragraph::new(access_line(&scheme, current.as_ref(), sets, inner.width >= 100)),
+        Paragraph::new(access_line(&scheme, current.as_ref(), sets)),
         Rect::new(inner.x, inner.y, inner.width, 1),
     );
 
@@ -121,7 +122,7 @@ fn render_tlb_off(f: &mut Frame, inner: Rect, app: &App) {
     let mut bar = Toolbar::new();
     bar.action(
         VmHit::TlbOn(true),
-        "turn the TLB on",
+        "turn on",
         chip(app, VmHit::TlbOn(true), false),
         theme::ACCENT,
     );
@@ -130,7 +131,7 @@ fn render_tlb_off(f: &mut Frame, inner: Rect, app: &App) {
     f.render_widget(
         Paragraph::new(vec![
             Line::from(Span::styled(
-                " The TLB is off: every translation walks the page table, and nothing is kept.",
+                " The TLB is off.",
                 style::label(),
             )),
             Line::raw(""),
@@ -140,18 +141,14 @@ fn render_tlb_off(f: &mut Frame, inner: Rect, app: &App) {
     );
 }
 
-/// `access 0x7fffeff8 · VPN 0x7fffe → set 6 · a 4 MiB page would be in set 7`
+/// `access 0x7fffeff8 · VPN 0x7fffe mod 8 → set 6 · miss`
 fn access_line(
     scheme: &TranslationScheme,
     rec: Option<&TranslationRecordView>,
     sets: usize,
-    wide: bool,
 ) -> Line<'static> {
     let Some(rec) = rec else {
-        return Line::from(Span::styled(
-            " no access yet — each one shows here with the set it lands in",
-            style::label(),
-        ));
+        return Line::from(Span::styled(" no access yet", style::label()));
     };
     let vpn = rec.virtual_address >> scheme.offset_bits;
     let mut spans = vec![
@@ -161,18 +158,12 @@ fn access_line(
         Span::styled(hex(vpn, super::vpn_digits(scheme)), style::value()),
     ];
     match rec.probed_sets.as_slice() {
-        [(small, _), (mega, mega_size), ..] => {
+        [(small, _), ..] => {
             spans.push(Span::styled(format!(" mod {sets} → "), style::label()));
             spans.push(Span::styled(
                 format!("set {small}"),
                 Style::default().fg(theme::ACCENT).bold(),
             ));
-            if mega != small && wide {
-                spans.push(Span::styled(
-                    format!(" · a {} page would be in set {mega}", size_long(*mega_size)),
-                    style::label(),
-                ));
-            }
         }
         _ => spans.push(Span::styled(" · TLB not consulted", style::label())),
     }
@@ -367,7 +358,7 @@ fn keep_visible(scroll: usize, focus: usize, visible: usize, total: usize) -> us
     start.min(max_start)
 }
 
-/// The selected entry in full, and what the marks mean.
+/// The selected entry in full.
 fn render_detail(
     f: &mut Frame,
     area: Rect,
@@ -405,7 +396,7 @@ fn render_detail(
         if let Some(asid) = entry.address_space {
             first.push(Span::styled(
                 if entry.global {
-                    " · global (every ASID)".to_string()
+                    " · global".to_string()
                 } else {
                     format!(" · ASID {asid}")
                 },
@@ -414,6 +405,19 @@ fn render_detail(
         }
         if entry.dirty {
             first.push(Span::styled(" · dirty", style::label()));
+        }
+        first.push(Span::styled(
+            format!(" · recency {}", entry.recency.unwrap_or(0)),
+            style::label(),
+        ));
+        let evicted = rec
+            .and_then(|r| r.evicted.map(|old| (r.installed_entry, old)))
+            .filter(|(slot_now, _)| *slot_now == Some(slot));
+        if let Some((_, old)) = evicted {
+            first.push(Span::styled(
+                format!(" · evicted VPN {}", hex(old.virtual_page, digits)),
+                style::label(),
+            ));
         }
         lines.push(Line::from(first));
         lines.push(Line::from(vec![
@@ -428,39 +432,8 @@ fn render_detail(
                 style::value(),
             ),
         ]));
-        let rank = entry.recency.unwrap_or(0);
-        let policy = translation.tlb_policy();
-        let victim = match policy.as_str() {
-            "MRU" => "number 1 goes first",
-            "Random" => "the victim is random",
-            "Clock" => "a second chance by reference bit",
-            _ => "the highest number goes first",
-        };
-        lines.push(Line::from(Span::styled(
-            format!(" recency {rank} in its set · {policy}: {victim}"),
-            style::idle(),
-        )));
     } else {
-        lines.push(Line::from(Span::styled(
-            format!(
-                " empty — the next miss filed under set {} can use it without evicting anything",
-                entry.set
-            ),
-            style::label(),
-        )));
-        lines.push(Line::raw(""));
-        lines.push(Line::raw(""));
+        lines.push(Line::from(Span::styled(" empty", style::label())));
     }
-    let evicted = rec
-        .and_then(|r| r.evicted.map(|old| (r.installed_entry, old)))
-        .filter(|(slot_now, _)| *slot_now == Some(slot));
-    let legend = match evicted {
-        Some((_, old)) => format!(
-            " ● installed now, evicting VPN {}   ✓ hit now   ▸ probed",
-            hex(old.virtual_page, super::vpn_digits(scheme))
-        ),
-        None => " ● installed now   ✓ hit now   ▸ probed set   n = recency".to_string(),
-    };
-    lines.push(Line::from(Span::styled(legend, style::idle())));
     f.render_widget(Paragraph::new(lines), area);
 }
